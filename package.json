@@ -1,0 +1,12 @@
+{
+  "name": "physics-lab",
+  "private": true,
+  "description": "物理実験帳：ブラウザで動く物理の実験シミュレーション",
+  "scripts": {
+    "build": "python3 build.py",
+    "test": "python3 tests/run.py all"
+  },
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}
