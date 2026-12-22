@@ -4,7 +4,7 @@
 
 **▶ 開く：https://tsutsu1717.github.io/physics-lab/**
 
-**▶ ラボ例題集（45 題）：https://tsutsu1717.github.io/physics-lab/reidai/**
+**▶ ラボ例題集（43 題）：https://tsutsu1717.github.io/physics-lab/reidai/**
 
 - **単元の実験**：力学・熱・波・電気と磁気・原子の 98 ページ
 - **実験史**：歴史に残る実験を、当時の装置の形で再現
