@@ -1,6 +1,8 @@
 # 物理実験帳
 
-ブラウザだけで動く、物理の実験シミュレーションです。`dist/index.html` を開けば、インストールなしで使えます。
+ブラウザだけで動く、物理の実験シミュレーションです。インストールなしで使えます。
+
+**▶ 開く：https://tsutsu1717.github.io/physics-lab/**
 
 - **単元の実験**：力学・熱・波・電気と磁気・原子の 98 ページ
 - **実験史**：歴史に残る実験を、当時の装置の形で再現
@@ -8,14 +10,16 @@
 
 ## 使い方
 
-`dist/index.html` をブラウザで開きます。
+上のリンクを開くか、`index.html` をダウンロードしてブラウザで開きます。
 
 - 3D のラボは three.js を CDN（jsDelivr）から読みこむので、インターネットが必要です。そのほかは、文字の形（Web フォント）が変わるだけで、つながっていなくても動きます。
-- サーバーに置くときは、`dist/` の `index.html` と `fluid-worker.js` を同じ場所に置きます。`fluid-worker.js` は、3D の水の計算を別の処理で動かすためのファイルです。
+- サーバーに置くときは、`index.html` と `fluid-worker.js` を同じ場所に置きます。`fluid-worker.js` は、3D の水の計算を別の処理で動かすためのファイルです。
 
 ## ファイルの構成
 
 ```
+index.html           組み立てた結果。公開ページの本体（直接は書きかえない）
+fluid-worker.js      組み立てた結果。3D の水の計算用
 src/
   files.txt          つなぐ順番の一覧
   css/style.css      見た目
@@ -26,16 +30,15 @@ src/
   js/lab3d/          3D のラボ
   js/app/            画面の切り替えと起動
   vendor/            three.js の付属部品（MIT License）
-dist/                組み立てた結果（直接は書きかえない）
-build.py             src/ から dist/ を作る
+build.py             src/ から index.html と fluid-worker.js を作る
 tests/               試験
 ```
 
 ## 直し方
 
 1. `src/` の中を直す
-2. `python3 build.py` で `dist/` を作り直す（Python 3 だけで動く）
-3. 試験をして、`src/` と `dist/` をいっしょにコミットする
+2. `python3 build.py` で `index.html` を作り直す（Python 3 だけで動く）
+3. 試験をして、`src/` と `index.html` をいっしょにコミットする（数分後に公開ページも変わる）
 
 ファイルは `src/files.txt` の順に、そのままつながって 1 つの `<script>` になります。次の点に気をつけてください。
 
@@ -56,7 +59,7 @@ python3 tests/run.py presets           # ラボの例題を全部動かす（3D 
 python3 tests/run.py theory            # 計算の結果を理論値と比べる
 python3 tests/run.py theory gas wave   # 分野を選ぶ
 python3 tests/run.py settings M-01     # 設定を端から端まで変えて動かす
-python3 build.py --check               # dist/ が src/ と合っているかを見る
+python3 build.py --check               # index.html が src/ と合っているかを見る
 ```
 
 `theory` の行の頭は、`ok` が合っている、`NG` が合っていない、`EX` がエラー、`--` が参考の値です。`flow` は合否をつけず、値と文献の値を並べて出します。気体と放射線は乱数を使うので、たまに `NG` が出ることがあります。

@@ -1,3 +1,0 @@
-* text=auto eol=lf
-dist/* linguist-generated
-src/vendor/* linguist-vendored

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""物理実験帳の試験。先に build.py で dist/ を作っておく。
+"""物理実験帳の試験。先に build.py で index.html を作っておく。
 
   python3 tests/run.py pages             単元のページを全部開き、エラーが出ないかを見る
   python3 tests/run.py presets           8 つのラボの例題を全部動かし、エラーや NaN を探す
@@ -16,7 +16,7 @@ from playwright.sync_api import sync_playwright
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
-PAGE = ROOT / 'dist' / 'index.html'
+PAGE = ROOT / 'index.html'
 URL = PAGE.as_uri()
 THREE = ROOT / 'node_modules' / 'three'
 
@@ -154,7 +154,7 @@ def main():
         print(__doc__)
         return 2
     if not PAGE.exists():
-        sys.exit('dist/index.html がありません。先に python3 build.py をしてください')
+        sys.exit('index.html がありません。先に python3 build.py をしてください')
     with sync_playwright() as p:
         browser = p.chromium.launch(args=['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
         todo = ['pages', 'presets', 'theory'] if mode == 'all' else [mode]

@@ -1,0 +1,4 @@
+* text=auto eol=lf
+/index.html linguist-generated
+/fluid-worker.js linguist-generated
+src/vendor/* linguist-vendored
