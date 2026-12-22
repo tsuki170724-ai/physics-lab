@@ -1,0 +1,8 @@
+{
+  "name": "physics-lab-tests",
+  "private": true,
+  "description": "3D のラボの試験で使う three.js",
+  "devDependencies": {
+    "three": "0.160.0"
+  }
+}

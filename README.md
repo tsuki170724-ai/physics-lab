@@ -6,8 +6,8 @@
 
 **▶ ラボ例題集（43 題）：https://tsutsu1717.github.io/physics-lab/reidai/**
 
-- **単元の実験**：力学・熱・波・電気と磁気・原子の 98 ページ
-- **実験史**：歴史に残る実験を、当時の装置の形で再現
+- **単元の実験**：力学・熱・波・電気と磁気・原子の 63 単元
+- **実験史**：歴史に残る 36 の実験を、当時の装置の形で再現
 - **ラボ**：部品を自由に置いて実験できる場所。運動（2D・3D）、電気回路、光、水面の波、気体の分子、天体と万有引力、放射線、流体
 
 ## 使い方
@@ -22,7 +22,7 @@
 ```
 index.html           組み立てた結果。公開ページの本体（直接は書きかえない）
 fluid-worker.js      組み立てた結果。3D の水の計算用
-reidai/              ラボ例題集（問題・図・共有コード・解説）。build.py とは関係なく、直接直す
+reidai/              ラボ例題集（問題・図・共有コード・解説）。build.py とは別で、index.html を直接直す
 src/
   files.txt          つなぐ順番の一覧
   css/style.css      見た目
@@ -34,7 +34,7 @@ src/
   js/app/            画面の切り替えと起動
   vendor/            three.js の付属部品（MIT License）
 build.py             src/ から index.html と fluid-worker.js を作る
-tests/               試験
+tests/               試験（公開ページには関係しない）
 ```
 
 ## 直し方
@@ -55,7 +55,7 @@ Python の Playwright と、3D の試験のために three.js が必要です。
 
 ```sh
 pip install playwright && playwright install chromium
-npm install
+(cd tests && npm install)
 
 python3 tests/run.py pages             # 単元のページを全部開き、エラーが出ないかを見る
 python3 tests/run.py presets           # ラボの例題を全部動かす（3D を除く）

@@ -18,7 +18,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
 PAGE = ROOT / 'index.html'
 URL = PAGE.as_uri()
-THREE = ROOT / 'node_modules' / 'three'
+THREE = HERE / 'node_modules' / 'three'
 
 # 名前 → [(表示, ファイル, 3D か, 置きかえる値)]
 THEORY = {}
@@ -126,7 +126,7 @@ def theory(browser, args):
     for name in args or [n for n in THEORY if n not in SLOW]:
         for label, file, is3d, consts in THEORY[name]:
             if is3d and not THREE.exists():
-                print(f'== {label}: three が無いので飛ばしました（npm install をしてください）')
+                print(f'== {label}: three が無いので飛ばしました（cd tests && npm install をしてください）')
                 bad += 1
                 continue
             print(f'== {label}')
