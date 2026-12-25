@@ -123,7 +123,7 @@ function inspector() {
       bm.onclick = () => { labPush(); const b = it.type === 'rod' ? labRodToBody(s, it, 0.5) : labStringToChain(s, it, 0.2); R.ver++; R.dirty = true; if (b) select({ kind: 'body', id: b.id }); toast(it.type === 'rod' ? '質量 0.5 kg の棒にしました。両端はピンでつながっています（ピンを外すと端が自由になります）' : '質量 0.2 kg の鎖にしました。端の糸を取り除くと、その端が自由になります'); };
       box.append(h('div', { class: 'actions' }, bm));
     }
-    add({ key: 'L0', label: it.type === 'spring' ? '自然の長さ' : it.cg ? '長さ（重心を下げたとき）' : '長さ', sym: 'L', unit: 'm', min: 0.1, max: Math.max(8, Math.ceil(Math.max(cur, it.L0) * 1.5)), step: 0.05 }, it.cg ? it.Lb : it.L0, v => { it.Lb = v; it.L0 = it.cg && it._up ? Math.max(0.1, v - it.dl) : v; });
+    add({ key: 'L0', label: it.type === 'spring' ? '自然の長さ' : it.cg ? '長さ（重心を下げたとき）' : '長さ', sym: 'L', unit: 'm', min: labStringMin(s, it), max: Math.max(8, Math.ceil(Math.max(cur, it.L0) * 1.5)), step: 0.05 }, it.cg ? it.Lb : it.L0, v => { it.Lb = v; it.L0 = it.cg && it._up ? Math.max(0.1, v - it.dl) : v; });
     if (it.type !== 'spring') {
       const ends = [labPos(s, it.a), labPos(s, it.b)], fixedEnd = ends.map((E, i) => ([it.a, it.b][i].kind !== 'body' || (E && E.fixed)));
       if (fixedEnd[0] !== fixedEnd[1]) {

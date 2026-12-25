@@ -1627,7 +1627,7 @@ function labStep(s, p, dt) {
    for (const j of s.joints || []) worst = Math.max(worst, labSolveJoint(s, j, dt));
    for (const l of s.links) {
     if (l.type === 'spring') continue;
-    if (l.type === 'string') { worst = Math.max(worst, (l.via && l.via.length) || l.cg ? labSolveString(s, l) : labSolveRope(s, l, dt)); continue; }
+    if (l.type === 'string') { worst = Math.max(worst, (l.via && l.via.length) || l.cg ? labSolveString(s, l) : labSolveRope(s, l, dt)); if (l.via && l.via.length) worst = Math.max(worst, labPulleyStop(s, l)); continue; }
     const A = labPos(s, l.a), B = labPos(s, l.b); if (!A || !B) continue;
     const ea = l.a.kind === 'body' ? labEff(s, A) : null, eb = l.b.kind === 'body' ? labEff(s, B) : null;
     if (!ea && !eb) continue;
@@ -1642,6 +1642,7 @@ function labStep(s, p, dt) {
     worst = Math.max(worst, Math.abs(diff), Math.abs(vrel) * dt);
    }
   }
+  labJamStop(s);
   for (const l of s.links) if (l.type === 'string') l._sl = !l._tautNow;
   if (lkK0) { const dK = lkK0 - lkE(); if (dK > 0 && (s._jerk || s.bodies.some(b => b.chain))) { s.heat += dK; s._diss2 = true; } }
   const surfs = labSurfaces(s, p), G = []; s._G2 = G;
@@ -1934,6 +1935,39 @@ function labLinkLen(s, l) {
   if (l.type === 'string') { const P = labStringPath(s, l); return P ? P.len : 0; }
   const A = labPos(s, l.a), B = labPos(s, l.b);
   return A && B ? Math.hypot(B.x - A.x, B.y - A.y) : 0;
+}
+/* 滑車にかけた糸の端の物体は、滑車に行き当たったら、それ以上は引きこまれない（糸を縮めすぎたり、速く回したりしたとき、
+   行き場をなくした計算でエネルギーが際限なく増えるのを防ぐ）。糸とは逆向きの、押し返すだけの条件として解く */
+function labPulleyStop(s, l) {
+  const P = labStringPath(s, l); if (!P) return 0; const n = P.N.length; let w = 0;
+  for (const [i, k, q, sg] of [[0, 1, 0, 1], [n - 1, n - 2, n - 2, -1]]) {
+    const B = P.N[i], H = P.N[k], S = P.S[q]; if (!B.mov || !H.r) continue;
+    const Lm = 0.5 * B.o.r, C = Lm - S.L; if (C <= 0) continue;
+    const e = labEff(s, B.o); if (!e) continue; const eh = H.mov ? labEff(s, H.o) : null;
+    const g = (S.t || [S.tx, S.ty]).map(v => v * sg), h = g.map(v => -v), W = e.k(g) + (eh ? eh.k(h) : 0); if (W < 1e-12) continue;   /* g：物体から滑車へ向かう向き */
+    const lam = C / W; e.move(g, lam); if (eh) eh.move(h, lam);
+    const v = e.vel(), u = eh ? eh.vel() : null; let vr = 0; for (let c = 0; c < g.length; c++) vr += g[c] * (v[c] - (u ? u[c] : 0));
+    if (vr > 0) { const j = vr / W; e.imp(g, j); if (eh) eh.imp(h, j); if (vr > 0.02) { s._jerk = true; s._diss2 = true; } }
+    w = Math.max(w, C, vr > 0 ? vr * (s._dt || 0) : 0);
+  }
+  return w;
+}
+/* 滑車にかけた糸の、いまの配置で縮められるいちばん短い長さ（両端の物体が滑車に行き当たる所まで） */
+function labStringMin(s, l) {
+  const P = l.type === 'string' && l.via && l.via.length ? labStringPath(s, l) : null; if (!P) return 0.1;
+  const n = P.N.length; let m = P.len; for (const [i, k, q] of [[0, 1, 0], [n - 1, n - 2, n - 2]]) if (P.N[i].mov && P.N[k].r && !P.N[i].o.fixed) m -= Math.max(0, P.S[q].L - 0.5 * P.N[i].o.r);
+  return clamp(Math.ceil(m * 20 + 0.2) / 20, 0.1, Math.max(0.1, Math.floor(P.len * 20) / 20));
+}
+/* どうしても長さを合わせられない糸（長さが短すぎるなど）は、物体をこのコマの初めの位置で止める */
+function labJamStop(s) {
+  for (const l of s.links) {
+    if (l.type !== 'string' || !(l.via && l.via.length)) continue;
+    const P = labStringPath(s, l); if (!P || P.len - l.L0 < 0.005) continue;
+    /* 糸・棒・ピンでつながっている物体も、いっしょに止める（片方だけ止めると、つなぎ目で引き合い続ける） */
+    const S = new Set(P.N.filter(N => N.mov).map(N => N.o)), ends = q => [q.a, q.b].concat(q.via || []).filter(v => v && v.kind === 'body').map(v => labPos(s, v)).filter(Boolean);
+    for (let go = true; go;) { go = false; for (const q of s.links.concat(s.joints || [])) { const E = q.type === 'spring' ? [] : ends(q); if (E.some(o => S.has(o))) for (const o of E) if (!S.has(o)) { S.add(o); go = true; } } }
+    for (const b of S) { if (b._xs === undefined || b.fixed || b.held || b.att) continue; b.x = b._xs; b.y = b._ys; b.vx = b.vy = 0; s._jerk = true; s._diss2 = true; }
+  }
 }
 /* 糸：長さ ≦ L0。張っていれば、のびた分をもどし、のびる向きの速さを消す */
 function labSolveString(s, l) {
