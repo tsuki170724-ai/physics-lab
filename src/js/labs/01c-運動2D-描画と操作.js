@@ -2,7 +2,7 @@
 /* 名前のタグ（光電門・水槽・蛇口・領域・レールの文字）：表示でまとめて消せ、部品ごとにも消せる */
 let LAB_TAGP = true, LAB_TAGOFF = false;
 function labTag(...a) { if (!LAB_TAGOFF) D.text(...a); }
-function labDraw(g, s, p, st) {
+function labDraw(g, s, p, st, r) {
   LAB_TAGP = p.tags !== false;
   st.fit(0, LAB_W, -0.25, LAB_H, { l: 8, r: 8, t: 8, b: 8 });
   st.paper(); st.cellNote();
@@ -69,6 +69,9 @@ function labDraw(g, s, p, st) {
   for (const t of s.tanks) labDrawTankBack(g, s, p, st, t);
   if (s.liq && p.liq !== 'simple') labDrawLiq(g, s, st);
   const trailPath = pts => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(st.X(x), st.Y(y)) : g.moveTo(st.X(x), st.Y(y)))); };
+  if (p.trail && GH_ON && r) for (let k = r.past.list.length - 1; k >= 0; k--) for (const pts of r.past.list[k].tr || []) {
+    g.save(); g.strokeStyle = PastRuns.color(k, 0.55); g.lineWidth = 1.6; g.lineJoin = 'round'; trailPath(pts); g.stroke(); g.restore();
+  }
   if (p.trail) for (const b of s.bodies) {
     if (!b.tr || b.trail.length < 2) continue;
     g.save(); g.strokeStyle = rgba(C('ink-2'), 0.6); g.lineWidth = 1.3; g.setLineDash([2, 3]);

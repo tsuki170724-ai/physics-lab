@@ -538,6 +538,58 @@ function makeCheck(q, value, onInput) {
 /* ============================================================
    グラフ
    ============================================================ */
+/* ===== 前の結果を重ねる =====
+   「はじめから」や実験台の入れかえで時刻が 0 にもどるとき、それまでの記録（グラフの値・軌跡）をここへ移す。
+   記録はいつも残しておき、ボタンを押したときだけ薄い線で重ねる（押し忘れても、直前の結果は見られる） */
+const GH_MAX = 3, GH_COL = ['q-heat', 'q-mom', 'q-acc'];
+let GH_ON = false;
+class PastRuns {
+  constructor() { this.list = []; this.ver = 0; }
+  /* run：{ key 選んでいた部品, name 配置の名前, p 条件, t 時刻, cols { 量: { a 値, label } }, tr 軌跡, frame } */
+  add(run) {
+    const n = run && run.t ? run.t.length : 0; if (n < 12 || !(run.t[n - 1] - run.t[0] > 0)) return;
+    /* 同じ条件でもう一度動かしただけなら、数をふやさずに入れかえる（長く記録したほうを残す） */
+    const q = this.list[0]; if (q && this.same(q, run)) { if (run.t.length >= q.t.length) this.list[0] = run; } else { this.list.unshift(run); if (this.list.length > GH_MAX) this.list.pop(); }
+    this.ver++;
+  }
+  same(a, b) {
+    if (a.key !== b.key || a.name !== b.name || JSON.stringify(a.p) !== JSON.stringify(b.p)) return false;
+    const n = Math.min(a.t.length, b.t.length), eq = (x, y) => x === y || (Number.isNaN(x) && Number.isNaN(y)) || Math.abs(x - y) <= 1e-6 * Math.max(1e-9, Math.abs(x), Math.abs(y));
+    for (const f of [0, 0.35, 0.7, 1]) { const i = Math.floor((n - 1) * f); if (!eq(a.t[i], b.t[i])) return false; for (const k in a.cols) if (!b.cols[k] || !eq(a.cols[k].a[i], b.cols[k].a[i])) return false; }
+    return true;
+  }
+  clear() { this.list = []; this.ver++; }
+  static color(i, a) { return rgba(C(GH_COL[i % GH_COL.length]), a); }
+}
+/* 見出しの条件：いまと違う条件（つまみ）だけを 2 つまで書く */
+function ghCond(r, run) {
+  if (run.name) return lxPlain(run.name);
+  const out = [];
+  for (const q of (r && r.def.params) || []) {
+    if (!q.key || q.group === '表示' || run.p[q.key] === undefined || run.p[q.key] === r.p[q.key] || out.length >= 2 || (q.show && !q.show(run.p)) || ((q.type === 'check') && !q.reset)) continue;
+    const v = run.p[q.key], o = q.options && q.options.find(z => z.value === v);
+    out.push(o ? lxPlain(o.label) : typeof v === 'number' ? `${q.sym ? symHTML(q.sym) : lxPlain(q.label)} ＝ ${fmtFix(v, q.digits ?? decimalsOf(q.step || 1))}${q.unit ? ' ' + q.unit : ''}` : `${lxPlain(q.label)}：${v ? 'あり' : 'なし'}`);
+  }
+  return out.join('、');
+}
+const lxPlain = t => String(t).replace(/<[^>]+>/g, '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ghName = s => { const m = s && /配置：([^\n<]+)/.exec(s.noteRaw || s.note || ''); return m ? m[1].trim() : ''; };
+/* 「前の結果を重ねる」のボタンと見出し（2D・3D 共通）。store：PastRuns、cond：条件の文字を返す関数 */
+function ghControls(store, cond) {
+  const on = h('button', { type: 'button', class: 'btn small', 'aria-pressed': String(GH_ON), title: '条件を変えて「はじめから」で動かすと、前の結果（グラフと軌跡）が薄い線で残ります', text: '前の結果を重ねる' });
+  const clr = h('button', { type: 'button', class: 'btn small quiet', text: '重ねた線を消す', hidden: true }), leg = h('div', { class: 'gh-leg', hidden: true });
+  let sig = '';
+  const sync = shown => {
+    const c = GH_ON ? store.list.map(cond) : [], g = `${GH_ON}|${store.ver}|${c.join('|')}|${shown.join()}|${Theme.version}`; if (g === sig) return; sig = g;
+    on.setAttribute('aria-pressed', String(GH_ON)); clr.hidden = !GH_ON || !store.list.length; leg.hidden = !GH_ON; leg.innerHTML = '';
+    if (!GH_ON) return;
+    if (!store.list.length) { leg.append(h('span', { text: '条件を変えて「はじめから」で動かすと、いまの結果が薄い線で残ります（3 回分まで）。' })); return; }
+    store.list.forEach((q, i) => leg.append(h('span', { class: 'gh-it' + (shown[i] ? '' : ' off') }, h('i', { style: { background: PastRuns.color(i, 0.8) } }), h('span', { html: `${i + 1} つ前${c[i] ? `（${c[i]}）` : ''}${shown[i] ? '' : '：この量の記録なし'}` }))));
+  };
+  on.onclick = () => { GH_ON = !GH_ON; sig = ''; };
+  clr.onclick = () => store.clear();
+  return { on, clr, leg, sync, reset: () => { sig = ''; } };
+}
 class Graph {
   constructor(runner, host, cfg = {}) {
     this.r = runner;
@@ -595,11 +647,12 @@ class Graph {
     this.csvMsg = h('p', { class: 'note csv-msg' });
     this.csvOut = h('textarea', { class: 'lab-io', hidden: true, 'aria-label': 'CSV の文字', spellcheck: 'false' });
     this.fitLab = h('label', {}, '近似', this.selFit);
+    this.gh = ghControls(runner.past, q => ghCond(runner, q));
     this.el.append(
       h('div', { class: 'dock-head' }, h('h2', { text: 'グラフ' }), this.modeSeg, h('span', { class: 'grow' }),
         h('label', {}, '縦軸', this.selY), h('label', {}, '横軸', this.selX), this.fitLab),
       h('div', { class: 'graph' }, this.canvas = h('canvas', { role: 'img', 'aria-label': 'グラフ' })),
-      h('div', { class: 'dock-head', style: { marginTop: '4px' } }, this.fitOut = h('div', { class: 'fitline grow' }), this.btnRange, this.btnAx, this.btnPred, this.btnPredClr, this.btnCsv), this.axRow, this.csvMsg, this.csvOut);
+      h('div', { class: 'dock-head', style: { marginTop: '4px' } }, this.fitOut = h('div', { class: 'fitline grow' }), this.btnRange, this.gh.on, this.gh.clr, this.btnAx, this.btnPred, this.btnPredClr, this.btnCsv), this.gh.leg, this.axRow, this.csvMsg, this.csvOut);
     host.append(this.el);
     this.g = this.canvas.getContext('2d');
     this.ro = new ResizeObserver(() => this.resize());
@@ -689,6 +742,13 @@ class Graph {
     }
     const rows = this.r.table.rows;
     return { xs: rows.map(r => r[this.xKey]), ys: rows.map(r => r[this.yKey]), xc: cols[xi], yc: cols[yi], points: true };
+  }
+  pastData(d) {
+    const st = this.r.past, live = this.mode === 'live'; this.gh.on.hidden = !live;
+    if (!live) { this.gh.sync([]); this.gh.leg.hidden = this.gh.clr.hidden = true; this._ghOff = true; return []; }
+    if (this._ghOff) { this._ghOff = false; this.gh.reset(); }
+    const key = this.r.selKey(), out = GH_ON ? st.list.map(q => { const a = q.cols[this.xKey], b = q.cols[this.yKey]; return q.key === key && a && b && a.label === d.xc.label && b.label === d.yc.label && b.a.some(Number.isFinite) ? { xs: a.a, ys: b.a } : null; }) : [];
+    this.gh.sync(out.map(Boolean)); return out;
   }
   bindPointer() {
     let drawing = null;
@@ -819,6 +879,8 @@ class Graph {
     const d = this.data();
     if (!d) { this.fitOut.textContent = ''; return; }
     const { xs, ys, xc, yc } = d;
+    /* 重ねる前の結果：同じ部品を選んでいたときの、同じ量だけ */
+    const past = this.pastData(d);
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     const n = Math.min(xs.length, ys.length);
     for (let i = 0; i < n; i++) {
@@ -826,6 +888,7 @@ class Graph {
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
       if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
     }
+    for (const q of past) if (q) { const m = Math.min(q.xs.length, q.ys.length); for (let i = 0; i < m; i++) { const x = q.xs[i], y = q.ys[i]; if (!Number.isFinite(x) || !Number.isFinite(y)) continue; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
     for (const s of this.pred) for (const [x, y] of s) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
     const fixed = this.r.graphCfg.ranges && this.r.graphCfg.ranges[this.yKey];
     if (!Number.isFinite(x0)) { x0 = 0; x1 = 1; y0 = 0; y1 = 1; }
@@ -903,6 +966,12 @@ class Graph {
     if (Rg) {
       const xa = Math.max(L, X(Rg[0])), xb = Math.min(w - R, X(Rg[1]));
       if (xb > xa) { g.fillStyle = rgba(C('accent'), 0.12); g.fillRect(xa, T - 2, xb - xa, hh - T - B + 4); g.strokeStyle = rgba(C('accent'), 0.7); g.lineWidth = 1; g.beginPath(); g.moveTo(xa + 0.5, T); g.lineTo(xa + 0.5, hh - B); g.moveTo(xb - 0.5, T); g.lineTo(xb - 0.5, hh - B); g.stroke(); }
+    }
+    for (let k = past.length - 1; k >= 0; k--) {
+      const q = past[k]; if (!q) continue; const m = Math.min(q.xs.length, q.ys.length), sI = Math.max(1, Math.floor(m / 1200));
+      g.strokeStyle = PastRuns.color(k, 0.6); g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath(); let pen = false;
+      for (let i = 0; i < m; i += sI) { const x = q.xs[i], y = q.ys[i]; if (!Number.isFinite(x) || !Number.isFinite(y)) { pen = false; continue; } if (pen) g.lineTo(X(x), Y(y)); else { g.moveTo(X(x), Y(y)); pen = true; } }
+      g.stroke();
     }
     if (d.points) {
       for (let i = 0; i < n; i++) {
@@ -1232,6 +1301,7 @@ class Runner {
     this.speed = def.speed ?? 1;
     this.playing = def.autoPlay !== false;
     this.alive = true;
+    this.past = new PastRuns();
     this.graphCfg = Object.assign({}, def.graph || {}, opts.graph || {});
     this.onRecord = opts.onRecord || null;
     this.build(host);
@@ -1331,13 +1401,22 @@ class Runner {
     if (def.mount) def.mount(this);
   }
 
+  /* 選んでいる部品（ラボ）。前の結果は、同じ部品のものだけ重ねる */
+  selKey() { const q = this.s && this.s.sel; return q === null || q === undefined ? '' : typeof q === 'object' ? `${q.kind}:${q.id}` : String(q); }
+  keepPast() {
+    const b = this.buf, I = this._run; if (!b || !b[0] || !I || !(this.s.t < 1e-9)) return;
+    const cols = {}; this.series.forEach((q, i) => { cols[q.key] = { a: b[i], label: q.label }; });
+    this.past.add({ key: I.key, name: I.name, p: I.p, t: b[0], cols, tr: I.tr, frame: I.frame });
+  }
   setupSeries() {
     const def = this.def;
+    this.keepPast();
     const list = typeof def.series === 'function' ? def.series(this.p, this.s, this) : (def.series || []);
     this.series = [{ key: 't', label: '時間', sym: 't', unit: this.timeUnit, get: s => s.t }, ...list];
     this.buf = this.series.map(() => []);
     this.sampleDt = def.sampleDt ? (typeof def.sampleDt === 'function' ? def.sampleDt(this.p) : def.sampleDt) : Math.max(this.stepDt(), this.timeScale() / 60);
     this._lastSample = -Infinity;
+    this._run = { key: this.selKey(), name: ghName(this.s), p: {}, tr: null };
   }
   recordColumns() {
     if (this.opts.columns) return this.opts.columns;
@@ -1394,6 +1473,7 @@ class Runner {
       let v; try { v = ser[i].get(s, this.p, this); } catch (e) { v = NaN; }
       this.buf[i].push(v);
     }
+    const I = this._run; if (I) { I.p = Object.assign({}, this.p); if (this.def.pathOf) { I.tr = this.def.pathOf(s, this.p); I.frame = s.frameKey; } }
     if (this.buf[0].length > 3000) {
       for (let i = 0; i < this.buf.length; i++) this.buf[i] = this.buf[i].filter((_, k) => k % 2 === 0);
       this.sampleDt *= 2;

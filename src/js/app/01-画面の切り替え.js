@@ -83,6 +83,15 @@ const App = {
     const raw = location.hash.replace(/^#/, ''), qi = raw.indexOf('?');
     this.query = qi >= 0 ? raw.slice(qi + 1) : '';
     const tok = decodeURIComponent(qi >= 0 ? raw.slice(0, qi) : raw) || 'units';
+    /* 同じラボを開いているときに、別の実験台のリンクを開いた：画面を作り直さずに入れかえる（「前の結果を重ねる」で比べられるように） */
+    { const R = this.runner, M = LAB_MODES.find(m => m.hash === tok), q = /(?:^|&)c=([^&]+)/.exec(this.query);
+      if (q && M && R && R.alive && R.def.id === M.sim && document.contains(R.root)) { lxDecode(decodeURIComponent(q[1])).then(got => { if (got.sim === R.def.id && R.alive) {
+        const sel = R.s.sel; lxApply(R, got.data);
+        /* 選んでいた部品が新しい実験台にもあれば、選んだままにする */
+        const id = sel && (sel.id || sel), has = id && ['bodies', 'links', 'segs', 'curves', 'rails', 'tanks', 'objs', 'parts'].some(k => (R.s[k] || []).some(o => o.id === id));
+        if (has) { R.s.sel = sel; LX_AD[R.def.id].refresh(R); }
+        kitToast(R.s, 'リンクの実験台を開きました'); window.scrollTo(0, 0);
+      } }).catch(() => {}); return; } }
     this.teardown();
     let page = 'units';
     this.field = 'toc';

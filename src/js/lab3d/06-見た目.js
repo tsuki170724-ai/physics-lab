@@ -854,6 +854,14 @@ function poolLabel(text, pos, col) {
   return o;
 }
 const trailLines = new Map();
+/* 前の結果の軌跡（「前の結果を重ねる」） */
+const ghLines = new THREE.Group(); let ghLineSig = '';
+function ghLinesSync(on) {
+  const g = on && R.past ? `${R.past.ver}|${Theme.version}` : ''; if (g === ghLineSig) return; ghLineSig = g;
+  for (const c of ghLines.children.slice()) { ghLines.remove(c); c.geometry.dispose(); c.material.dispose(); }
+  if (g) R.past.list.forEach((q, k) => { for (const pts of q.tr || []) { const m = new THREE.LineBasicMaterial({ transparent: true, opacity: 0.55 }); m.color.set(C(GH_COL[k])); const ln = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts.map(v => new THREE.Vector3(...v))), m); ln.frustumCulled = false; ghLines.add(ln); } });
+}
+scene.add(ghLines);
 const _dpos = new THREE.Vector3(), _dq = new THREE.Quaternion(), _dsc = new THREE.Vector3(), _dup = new THREE.Vector3(0, 1, 0), _dv = new THREE.Vector3();
 let dropsMesh2 = null;
 let ghostMesh = null, ghostBox = null, dropsMesh = null, comMesh = null, comTrail = null, comGhost = null;
@@ -938,6 +946,7 @@ function drawFx() {
   const s = R.s, p = R.p;
   arrowN = 0; labelN = 0;
   /* 軌跡 */
+  ghLinesSync(GH_ON && p.trail);
   const live = new Set();
   s.bodies.forEach((b, i) => {
     if (!p.trail || !b.tr || b.trail.length < 2 || b.fixed) return;

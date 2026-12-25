@@ -65,7 +65,14 @@ function applyJSON(data, hist) {
   setWorld(w);
   buildEnvPanel(); buildDispPanel();
 }
+/* 前の結果を残す（2D ラボと同じ。「はじめから」や実験台の入れかえのとき） */
+function l3KeepPast() {
+  const a = R.rec, I = R.run; if (!R.past || !a || a.length < 12 || !I) return;
+  const cols = {}; for (const [k, l] of SERIES) cols[k] = { a: a.map(q => q[k]), label: l };
+  R.past.add({ key: I.key, name: I.name, p: I.p, t: a.map(q => q.t), cols, tr: I.tr });
+}
 function setWorld(w) {
+  if (R.s) l3KeepPast();
   if (R.p && !w._settling) { w._settling = true; try { labSettle(w, R.p); } finally { w._settling = false; } }
   R.s = w; R.sel = R.sel && labGet(w, R.sel) ? R.sel : null; R.pend = null; R.pendVia = []; R.drag = null;
   R.playing = false; R.acc = 0; R.ver++; R.dirty = true; R.rec = [];

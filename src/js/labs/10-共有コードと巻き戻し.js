@@ -251,6 +251,9 @@ function lxNoteCard(r, html) {
   sim.parentElement.insertBefore(card, sim);
 }
 let LX_PENDING = null;   // ほかのラボのコードを開くとき、ページを切りかえてから読み込む
+/* 共有コードを開くリンク。Web に置いた物理実験帳で開いているときはそのアドレス、ファイルやアーティファクトで開いているときは公開ページのアドレスを使う */
+const LX_HOME = 'https://tsutsu1717.github.io/physics-lab/';
+function lxLink(code, hash) { const own = /^https?:$/.test(location.protocol) && !/claude/i.test(location.hostname); return `${own ? location.origin + location.pathname : LX_HOME}#${hash}?c=${code}`; }
 function lxCopyText(txt, msg, okText) {
   const fall = () => { msg.textContent = 'コピーできなかったので、下の欄の文字を選んでコピーしてください。'; };
   try { navigator.clipboard.writeText(txt).then(() => { msg.textContent = okText; }, fall); } catch (e) { fall(); }
@@ -319,14 +322,22 @@ function lxSharePanel(r, panel) {
   const noteTa = h('textarea', { class: 'lab-io lx-note', 'aria-label': '実験台の説明（問題文など）', spellcheck: 'false', placeholder: '説明や問題文を書くと、共有コードにいっしょに入ります（開いた人には「選んだ部品」の欄に表示されます）' });
   noteTa.value = r.s ? (r.s.noteRaw != null && lxEsc(r.s.noteRaw) === r.s.note ? r.s.noteRaw : String(r.s.note || '').replace(/<br\s*\/?>/g, '\n').replace(/<[^>]+>/g, '')) : '';
   const bCopy = h('button', { type: 'button', class: 'btn small primary', text: '共有コードをコピー' });
-  bCopy.onclick = async () => {
+  const bLink = h('button', { type: 'button', class: 'btn small', text: 'リンクをコピー', title: '押すだけでこの実験台が開くリンクを作ります' });
+  const make = async () => {
     const ad = LX_AD[r.def.id];
     const note = noteTa.value.trim();
     r.s.noteRaw = note; r.s.note = lxEsc(note);
     const T = tcOf(r), tc = (T.vals !== 'all' || !T.graph || T.lock || T.code) ? { vals: T.vals, graph: T.graph, lock: T.lock, code: T.code || undefined } : undefined;
     const code = await lxEncode(r.def.id, { d: ad.toJSON(r), p: lxParams(r), note: note || undefined, gy: r.graphCfg && r.graphCfg.y ? r.graphCfg.y : undefined, tc });
-    ta.value = code;
+    return code;
+  };
+  bCopy.onclick = async () => {
+    const code = ta.value = await make();
     lxCopyText(code, msg, `共有コードをコピーしました（${code.length} 文字）。チャットやプリントに貼りつけて配れます。受け取った人は、ラボの「コードから開く」に貼りつけます。`);
+  };
+  bLink.onclick = async () => {
+    const mode = LAB_MODES.find(m => m.sim === r.def.id), url = ta.value = lxLink(await make(), mode ? mode.hash : 'lab');
+    lxCopyText(url, msg, 'リンクをコピーしました。受け取った人は、リンクを押すだけでこの実験台が開きます。');
   };
   const bOpen = h('button', { type: 'button', class: 'btn small', text: 'コードから開く' });
   bOpen.onclick = async () => {
@@ -340,7 +351,7 @@ function lxSharePanel(r, panel) {
     lxApply(r, got.data); kitToast(r.s, '共有コードの実験台を開きました');
     msg.textContent = '開きました。「元に戻す」で前の実験台にもどせます。';
   };
-  box.append(h('p', { class: 'note', html: '<b>共有コード</b>：実験台の配置と設定（と下の説明）を、みじかい文字列にします。' }), noteTa, h('div', { class: 'actions' }, bCopy, bOpen), ta, msg);
+  box.append(h('p', { class: 'note', html: '<b>共有コード</b>：実験台の配置と設定（と下の説明）を、みじかい文字列にします。' }), noteTa, h('div', { class: 'actions' }, bCopy, bLink, bOpen), ta, msg);
   box.append(tcPanel(r));
   if (sec) sec.insertBefore(box, sec.querySelector('h2').nextSibling);
   else panel.append(h('section', {}, h('h2', { text: '保存と共有' }), box));

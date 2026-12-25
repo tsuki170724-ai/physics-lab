@@ -367,6 +367,11 @@ function lsDraw(g, s, p, st, r) {
   // 面積速度の扇形
   if (s.kep && s.kep.pts.length > 1) lsDrawKepler(g, s, p, st, F);
   // 通った跡
+  if (p.trail !== 'none' && GH_ON) for (let k = r.past.list.length - 1; k >= 0; k--) { const q = r.past.list[k]; if (q.frame !== s.frameKey) continue; for (const t of q.tr || []) {
+    g.save(); g.strokeStyle = PastRuns.color(k, 0.5); g.lineWidth = 1.5; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i < t.length; i += 2) { const x = X(t[i]), y = Y(t[i + 1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.stroke(); g.restore();
+  } }
   if (p.trail !== 'none') for (const b of B) {
     const t = b.tr; if (t.length < 4) continue;
     g.save(); g.strokeStyle = rgba(C(b.col), 0.75); g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath();
@@ -729,6 +734,7 @@ defineSim({
   panelExtra(panel, r) { r._lsIns = h('section', { class: 'inspector' }); panel.append(r._lsIns); lsInspector(r); },
   panelBottom(panel, r) { kitIO(panel, r, '天体の配置'); },
   update(s, p, dt) { lsStep(s, p, dt); },
+  pathOf: s => s.bodies.filter(b => b.tr.length > 6).map(b => b.tr),
   draw(g, s, p, st, r) { lsDraw(g, s, p, st, r); },
   pointer: LS_POINTER,
   readouts(s, p) {

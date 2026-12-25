@@ -461,11 +461,18 @@ function buildDispPanel() {
   const cta = h('textarea', { class: 'lab-io lx-code', 'aria-label': '共有コード', spellcheck: 'false', placeholder: '共有コード（PL1.〜）をここに貼りつけて「コードから開く」' });
   const nta = h('textarea', { class: 'lab-io lx-note', 'aria-label': '実験台の説明（問題文など）', spellcheck: 'false', placeholder: '説明や問題文を書くと、共有コードにいっしょに入ります（開いた人には実験台の下に出ます）' });
   const cmsg = h('p', { class: 'note' });
-  const bCode = h('button', { type: 'button', class: 'btn small primary', text: '共有コードをコピー', onclick: async () => {
+  const make3 = async () => {
     const note = nta.value.trim(); R.s.note = note;
     const d = labToJSON(R.s, R.p); delete d.presetKey; d.note = note || undefined;
     const T = l3Tc(), tc = (T.vals !== 'all' || !T.graph || T.lock || T.code) ? { vals: T.vals, graph: T.graph, lock: T.lock, code: T.code || undefined } : undefined;
-    const code = await lxEncode('LAB3', { d, tc }); cta.value = code; noteBox();
+    noteBox(); return lxEncode('LAB3', { d, tc });
+  };
+  const bLink = h('button', { type: 'button', class: 'btn small', text: 'リンクをコピー', title: '押すだけでこの実験台が開くリンクを作ります', onclick: async () => {
+    const url = cta.value = lxLink(await make3(), 'lab-3d');
+    try { await navigator.clipboard.writeText(url); cmsg.textContent = 'リンクをコピーしました。受け取った人は、リンクを押すだけでこの実験台が開きます。'; } catch (e) { cmsg.textContent = 'コピーできなかったので、下の欄の文字を選んでコピーしてください。'; }
+  } });
+  const bCode = h('button', { type: 'button', class: 'btn small primary', text: '共有コードをコピー', onclick: async () => {
+    const code = cta.value = await make3();
     try { await navigator.clipboard.writeText(code); cmsg.textContent = `共有コードをコピーしました（${code.length} 文字）。受け取った人は、ラボ（2D でも 3D でも）の「コードから開く」に貼りつけます。`; } catch (e) { cmsg.textContent = 'コピーできなかったので、下の欄の文字を選んでコピーしてください。'; }
   } });
   const bOpen = h('button', { type: 'button', class: 'btn small', text: 'コードから開く', onclick: async () => {
@@ -476,7 +483,7 @@ function buildDispPanel() {
     LX_PENDING = got; location.hash = '#' + mode.hash;
   } });
   panel.append(h('section', {}, h('h2', { text: '保存と共有' }),
-    h('p', { class: 'note', html: '<b>共有コード</b>：実験台の配置と設定（と下の説明）を、みじかい文字列にします。' }), nta, h('div', { class: 'actions' }, bCode, bOpen), cta, cmsg,
+    h('p', { class: 'note', html: '<b>共有コード</b>：実験台の配置と設定（と下の説明）を、みじかい文字列にします。' }), nta, h('div', { class: 'actions' }, bCode, bLink, bOpen), cta, cmsg,
     h('p', { class: 'note', text: '3D の実験台をそのままの文字（JSON）で保存・読み込みすることもできます（2D ラボの書き出しも読み込めます）。' }), h('div', { class: 'actions' }, bOut, bIn, bClr), ta, msg, l3TcPanel()));
   setTimeout(l3TcMark, 0);
 }
@@ -528,7 +535,7 @@ function l3TcPanel() {
 /* ================= 下：操作・グラフ・エネルギー ================= */
 const tp = $('#transport');
 const playBtn = h('button', { type: 'button', class: 'btn primary', onclick: () => { R.playing = !R.playing; if (R.playing && R.tool !== 'select' && R.tool !== 'del') setTool('select'); updatePlay(); } });
-const resetBtn = h('button', { type: 'button', class: 'btn', html: '<svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.5-3.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 2v4h4" fill="none" stroke="currentColor" stroke-width="2"/></svg>はじめから', onclick: () => { labRestart(R.s); R.playing = false; R.rec = []; R.dirty = true; R.acc = 0; updatePlay(); } });
+const resetBtn = h('button', { type: 'button', class: 'btn', html: '<svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.5-3.6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M2 2v4h4" fill="none" stroke="currentColor" stroke-width="2"/></svg>はじめから', onclick: () => { l3KeepPast(); labRestart(R.s); R.playing = false; R.rec = []; R.dirty = true; R.acc = 0; updatePlay(); } });
 const stepBtn = h('button', { type: 'button', class: 'btn', html: '<svg viewBox="0 0 16 16"><path d="M3 2l7 6-7 6z" fill="currentColor"/><rect x="11" y="2" width="2.5" height="12" fill="currentColor"/></svg>コマ送り', title: '少しだけ進める', onclick: () => { R.playing = false; updatePlay(); for (let k = 0; k < 16; k++) labStepSub(R.s, R.p, DT); record(true); } });
 const speedSeg = h('div', { class: 'seg', role: 'group', 'aria-label': '速さ' });
 for (const [v, l] of [[0.25, '×0.25'], [0.5, '×0.5'], [1, '×1'], [2, '×2']]) speedSeg.append(h('button', { type: 'button', 'aria-pressed': String(v === 1), text: l, onclick: e => { R.speed = v; speedSeg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === e.target))); } }));
@@ -582,11 +589,19 @@ for (const [k, l] of SERIES) gSel.append(h('option', { value: k, text: l }));
 gSel.value = 'v'; gSel.onchange = () => { R.graphKey = gSel.value; drawGraph(); };
 function record(force) {
   const t = R.s.t || 0;
+  const a0 = R.rec[R.rec.length - 1]; if (!a0 || t < a0.t) { R.recT = 0; if (a0) R.rec = R.rec.filter(q => q.t < t - 1e-9); }   /* 「はじめから」のあとは、すぐに記録を始める */
   if (!force && t < R.recT) return;
   R.recT = t + 1 / 60;
   const row = { t }; for (const [k] of SERIES) row[k] = seriesVal(k);
   R.rec.push(row); if (R.rec.length > 4000) R.rec.shift();
+  R.run = { key: R.sel ? `${R.sel.kind}:${R.sel.id}` : '', name: ghName(R.s), p: l3Cond(), tr: R.s.bodies.filter(b => b.tr && !b.fixed && b.trail.length > 2).map(b => b.trail) };
 }
+/* 前の結果を重ねる：見出しに書く条件（環境のうち、いまとちがうもの） */
+const L3_COND = [['g', '重力加速度', 'm/s²'], ['k', '空気抵抗 k', 'kg/s'], ['ra', '空気の密度', 'kg/m³'], ['Ex', '電場 x', 'V/m'], ['Ey', '電場 y', 'V/m'], ['Ez', '電場 z', 'V/m'], ['Bx', '磁場 x', 'T'], ['By', '磁場 y', 'T'], ['Bz', '磁場 z', 'T'], ['om', '回す速さ', 'rad/s']];
+function l3Cond() { const o = {}; for (const [k] of L3_COND) if (R.p[k] !== undefined) o[k] = R.p[k]; return o; }
+R.past = new PastRuns();
+const ghC = ghControls(R.past, q => (q.name ? lxPlain(q.name) : L3_COND.filter(([k]) => q.p[k] !== undefined && q.p[k] !== R.p[k]).slice(0, 2).map(([k, l, u]) => `${l} ＝ ${fmt(q.p[k], 3)} ${u}`).join('、')));
+{ const gs = $('#graph').closest('.graph-sec'); $('#gAxBtn').before(ghC.on, ghC.clr); $('#graph').parentElement.after(ghC.leg); }
 const gcv = $('#graph');
 function drawGraph() {
   const dpr = Math.min(devicePixelRatio, 2), W0 = gcv.clientWidth, H0 = gcv.clientHeight;
@@ -595,11 +610,15 @@ function drawGraph() {
   const g = gcv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W0, H0);
   const key = R.graphKey, unit = SERIES.find(q => q[0] === key)[2];
   const pts = R.rec.filter(r => isFinite(r[key])).map(r => [r.t, r[key]]);
+  const selK = R.sel ? `${R.sel.kind}:${R.sel.id}` : '';
+  const past = GH_ON ? R.past.list.map(q => { const c = q.cols[key]; return q.key === selK && c && c.a.some(isFinite) ? q.t.map((t, i) => [t, c.a[i]]).filter(v => isFinite(v[1])) : null; }) : [];
+  ghC.sync(past.map(Boolean));
   const L = 48, Rr = 10, T = 10, B = 26, pw = W0 - L - Rr, ph = H0 - T - B;
-  let t1 = Math.max(2, R.s.t || 0), t0 = Math.max(0, t1 - 20);
+  let t1 = Math.max(2, R.s.t || 0, ...past.map(q => (q ? Math.min(20, q[q.length - 1][0]) : 0))), t0 = Math.max(0, t1 - 20);
   const axY = (R.axMan || {})[key], axT = (R.axMan || {}).__t; let axBad = '';
   if (axT) { const a = axT[0] ?? t0, b = axT[1] ?? t1; if (a < b) { t0 = a; t1 = b; } else axBad = '時間は「最小 ＜ 最大」にしてください。'; }
   let lo = Infinity, hi = -Infinity; for (const [t, v] of pts) if (t >= t0) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  for (const q of past) if (q) for (const [t, v] of q) if (t >= t0 && t <= t1) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   if (!isFinite(lo)) { lo = 0; hi = 1; }
   if (hi - lo < 1e-6) { lo -= 0.5; hi += 0.5; }
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
@@ -618,6 +637,7 @@ function drawGraph() {
   if (lo < 0 && hi > 0) { g.strokeStyle = C('ink-3'); g.beginPath(); g.moveTo(L, Y(0)); g.lineTo(L + pw, Y(0)); g.stroke(); }
   g.strokeStyle = C('ink'); g.lineWidth = 2; g.strokeRect(L, T, pw, ph);
   g.save(); g.beginPath(); g.rect(L, T, pw, ph); g.clip();
+  for (let k = past.length - 1; k >= 0; k--) if (past[k]) { const q = past[k], sI = Math.max(1, Math.floor(q.length / 1200)); g.strokeStyle = PastRuns.color(k, 0.6); g.lineWidth = 1.5; g.beginPath(); let a = true; for (let i = 0; i < q.length; i += sI) { const [t, v] = q[i]; if (t < t0) continue; if (a) { g.moveTo(X(t), Y(v)); a = false; } else g.lineTo(X(t), Y(v)); } g.stroke(); }
   g.strokeStyle = C('accent-ink') || C('q-vel'); g.lineWidth = 2.2; g.beginPath();
   let first = true; for (const [t, v] of pts) { if (t < t0) continue; if (first) { g.moveTo(X(t), Y(v)); first = false; } else g.lineTo(X(t), Y(v)); }
   g.stroke(); g.restore();

@@ -628,6 +628,12 @@ table.data .del:hover { color: var(--q-force); }
 .subj > .part > .units > li, .part-stack > .part > .units > li { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
 .subj > .part > .units > li > .unit-row, .part-stack > .part > .units > li > .unit-row { flex: 1 1 auto; }
 .csv-msg:empty { display: none; }
+/* 前の結果を重ねる：線の見出し */
+.gh-leg { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 4px; font-size: var(--fs-1); color: var(--ink-2); }
+.gh-leg[hidden] { display: none; }
+.gh-it { display: inline-flex; align-items: center; gap: 6px; }
+.gh-it i { width: 18px; height: 3px; border-radius: 2px; flex: none; }
+.gh-it.off { opacity: .6; }
 .lx-mode button { white-space: nowrap; font-size: var(--fs-1); padding-left: 4px; padding-right: 4px; }
 
 

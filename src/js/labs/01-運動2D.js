@@ -412,10 +412,11 @@ defineSim({
     panel.append(h('section', {}, h('h2', { text: '保存と共有' }), h('div', { class: 'actions' }, bOut, bIn, bClr), ta, msg));
   },
   update(s, p, dt) { s._live = performance.now(); s._fDirty = false; return labStepSub(s, p, dt); },
-  draw(g, s, p, st) {
+  pathOf: s => s.bodies.filter(b => b.tr && !b.fixed && b.trail.length > 2).map(b => b.trail),
+  draw(g, s, p, st, r) {
     /* 止まっているときに編集したら、少しだけ先を試しに計算して、垂直抗力や張力を求めておく */
     if (s._fDirty && !(s._live && performance.now() - s._live < 200)) { s._fDirty = false; labPreroll(s, p); }
-    labDraw(g, s, p, st);
+    labDraw(g, s, p, st, r);
   },
   pointer: {
     hover(s, p, w, r) {
