@@ -1143,7 +1143,7 @@ const H_OERSTED = defineSim({
     columns: [
       { key: 'I', label: '電流', sym: 'I', unit: 'A', get: (s, p) => p.I, digits: 1 },
       { key: 'ang', label: '方位磁針の振れ', sym: 'φ', unit: '°', get: s => Math.abs(s.a), digits: 1 },
-      { key: 'tan', label: 'tan φ', calc: r => Math.tan(r.ang * DEG), sig: 3 },
+      { key: 'tan', label: 'tan φ', calc: r => { const q = Math.tan(r.ang * DEG); return Math.abs(q) < 1e-4 ? 0 : q; }, sig: 3 },
     ],
     steps: Object.assign({}, old.steps, {
       apparatus: '<p>エルステッドは 1820 年、ボルタの電池（銅と亜鉛の板を組み合わせたもの）につないだ導線を、方位磁針の真上に、針と同じ南北の向きに張りました。電流を流すと、針が大きく振れました。導線を針の下に張ると、振れる向きが逆になりました。</p><p>ここでは導線を磁針の上 4 cm に張り、電流を変えて、針の振れ φ を読みます。地球の磁場（北向き）も考えに入れています。</p>',
@@ -1363,7 +1363,7 @@ const H_THX = defineSim({
   if (old) defineHistory(Object.assign({}, old, {
     sim: H_THX, preset: null, minRows: 4,
     columns: [
-      { key: 't', label: '経過日数', sym: 't', unit: '日', get: s => s.t, digits: 1 },
+      { key: 't', label: '測った日（経過日数）', sym: 't', unit: '日', get: s => s.day || 0, digits: 2 },
       { key: 'A', label: 'はくの落ちる速さ', sym: 'A', unit: '目盛り/分', get: s => s.rd, sig: 3 },
       { key: 'lnA', label: 'A の自然対数', sym: 'ln A', calc: r => Math.log(Math.max(1e-6, r.A)), sig: 4 },
     ],

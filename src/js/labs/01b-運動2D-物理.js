@@ -273,6 +273,42 @@ function labPolyClosest(poly, x, y, s0, win) {
   const a = P[bi], b = P[bi + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy) || 1e-6;
   return { d2: bd, cx: a[0] + dx * bt, cy: a[1] + dy * bt, s: cum[bi] + L * bt, i: bi, tx: dx / L, ty: dy / L };
 }
+/* 折れ線の辺を、両はしの接線の向きを使った滑らかな曲線（3 次曲線）とみなして、いちばん近い点を求め直す。
+   折れ線のままだと、曲面をすべる球が受ける垂直抗力が、折れ目ごとに強くなったり 0 になったりしてちらつくため。
+   とがった角（となりの辺との向きの差が約 20°より大きい所）は、角のまま扱う */
+function labPolySmooth(poly, cp, x, y) {
+  if (!cp) return cp;
+  const P = poly.pts, n = P.length - 1; if (n < 3) return cp;
+  const closed = Math.abs(P[0][0] - P[n][0]) + Math.abs(P[0][1] - P[n][1]) < 1e-9;
+  const wrap = k => (k >= 0 && k < n ? k : closed ? (k + n) % n : -1);
+  /* 辺 i の、となりの辺 k との境目での接線の傾き（辺の向きから測る） */
+  const slope = (dx, dy, k) => {
+    if (k < 0) return 0;
+    const ex = P[k + 1][0] - P[k][0], ey = P[k + 1][1] - P[k][1], l2 = Math.sqrt(ex * ex + ey * ey); if (l2 < 1e-9) return 0;
+    const c = (dx * ex + dy * ey) / l2, s = (dx * ey - dy * ex) / l2; return c > 0.94 ? s / (1 + c) : 0;
+  };
+  let i = cp.i, best = null;
+  for (let hop = 0; hop < 3; hop++) {
+    const a = P[i], b = P[i + 1]; let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.sqrt(dx * dx + dy * dy); if (L < 1e-9) break;
+    dx /= L; dy /= L;
+    const ip = wrap(i - 1), iq = wrap(i + 1), ma = slope(dx, dy, ip), mb = slope(dx, dy, iq);
+    const X = ((x - a[0]) * dx + (y - a[1]) * dy) / L, Y = (-(x - a[0]) * dy + (y - a[1]) * dx) / L;
+    let t = clamp(X, 0, 1), h = 0, hp = 0;
+    for (let k = 0; k < 4; k++) {
+      h = ma * t * (1 - t) * (1 - t) - mb * t * t * (1 - t); hp = ma * (1 - t) * (1 - 3 * t) - mb * t * (2 - 3 * t);
+      const h2 = ma * (6 * t - 4) - mb * (2 - 6 * t), f = X - t + (Y - h) * hp, d = -1 - hp * hp + (Y - h) * h2;
+      if (d > -0.05) break;
+      const dt = -f / d; t += clamp(dt, -1, 1); if (Math.abs(dt) < 1e-7) break;
+      if (t < -0.5 || t > 1.5) break;
+    }
+    const go = t < 0 && ip >= 0 && ma !== 0 ? ip : t > 1 && iq >= 0 && mb !== 0 ? iq : -1;
+    t = clamp(t, 0, 1); h = ma * t * (1 - t) * (1 - t) - mb * t * t * (1 - t); hp = ma * (1 - t) * (1 - 3 * t) - mb * t * (2 - 3 * t);
+    const cx = a[0] + (dx * t - dy * h) * L, cy = a[1] + (dy * t + dx * h) * L, d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy), w = Math.sqrt(1 + hp * hp);
+    if (!best || d2 < best.d2) best = { d2, cx, cy, s: poly.cum[i] + L * t, i, tx: (dx - dy * hp) / w, ty: (dy + dx * hp) / w };
+    if (go < 0) break; i = go;
+  }
+  return best || cp;
+}
 /* 折れ線を囲む四角（遠いものを先に除くため） */
 function labPolyBox(poly) { if (poly._bb) return poly._bb; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const q of poly.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } return (poly._bb = [x0, x1, y0, y1]); }
 /* なぞった線を、曲線の通る点に間引く（Ramer–Douglas–Peucker） */
@@ -494,6 +530,7 @@ function labRigidBallSurf(s, b, surfs, next, G) {
     } else {
       const prev = prevAll[sf.id]; let cp = prev ? labPolyClosest(sf.poly, b.x, b.y, prev.s, 1.2) : null;
       if (!cp || cp.d2 > sq(b.r + 0.1)) cp = labPolyClosest(sf.poly, b.x, b.y);
+      if (cp && cp.d2 < sq(b.r + 0.02)) cp = labPolySmooth(sf.poly, cp, b.x, b.y);
       if (!cp) continue; cx = cp.cx; cy = cp.cy; sp = cp.s;
     }
     const d = Math.hypot(b.x - cx, b.y - cy); if (d >= b.r + 0.002 || d < 1e-9) continue;
@@ -1085,6 +1122,24 @@ function labGroupTurn2(s, b, da) {
   if (!da) return; const c = Math.cos(da), sn = Math.sin(da);
   for (const o of labJGroup(s, b).slice(1)) { const dx = o.x - b.x, dy = o.y - b.y; o.x = b.x + dx * c - dy * sn; o.y = b.y + dx * sn + dy * c; o.x0 = o.x; o.y0 = o.y; if (labRot(o)) { o.ang = (o.ang || 0) + da; o.ang0 = o.ang; } o.contact = {}; o.trail = []; }
 }
+/* 棒と張った糸の連立方程式を、まとめて 1 回で解く（消去法）。動滑車がとても軽いときなど、質量の差が大きいと
+   1 本ずつ順に直すくり返しでは収束しきらず、張力がずれるため、くり返しの続きとして使う。
+   Q：[{ E: [[窓口 e, はたらかせる向き g, いまの勾配 h, 物体 o], …], C: のび, J: これまでの力積, str: 糸か }]。解けないときは null */
+function labLinkDirect(Q) {
+  const n = Q.length; if (n < 2 || n > 12) return null;
+  const add = (a, b) => a.map((v, i) => v + b[i]), A = Q.map(p => Q.map(q => {
+    let w = 0; for (const [e, , h, o] of p.E) for (const [e2, g, , o2] of q.E) if (o === o2) w += (e.k(add(h, g)) - e.k(h) - e2.k(g)) / 2; return w; }));
+  const x = Q.map(q => q.C);
+  for (let i = 0; i < n; i++) {
+    let m = i; for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[m][i])) m = k;
+    if (Math.abs(A[m][i]) < 1e-12) return null;
+    if (m !== i) { [A[m], A[i]] = [A[i], A[m]]; [x[m], x[i]] = [x[i], x[m]]; }
+    for (let k = i + 1; k < n; k++) { const f = A[k][i] / A[i][i]; if (!f) continue; for (let c = i; c < n; c++) A[k][c] -= f * A[i][c]; x[k] -= f * x[i]; }
+  }
+  for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) x[i] -= A[i][k] * x[k]; x[i] /= A[i][i]; }
+  for (let i = 0; i < n; i++) if (!Number.isFinite(x[i]) || (Q[i].str && Q[i].J + x[i] < 0)) return null;
+  return x;
+}
 /* 棒・張っている糸：長さを合わせる力積を「コマの初めの向き」にはたらかせ、位置と速度をいっしょに直す（RATTLE 法）。
    位置だけを直すと、物体どうしを結んだ棒が回るたびに運動エネルギーが少しずつ消えてしまう。このあと、今の向きで速度をそろえる */
 function labShakeLinks(s, dt) {
@@ -1106,6 +1161,7 @@ function labShakeLinks(s, dt) {
     if (!P) continue; const E = []; for (const q of P.G) { const e = labEff(s, q.o); if (e) E.push([e, q.g || [q.gx, q.gy], q.o]); }
     if (E.length) L.push({ l, E, J: 0 });
   }
+  let worst0 = 0, worst1 = 0;
   for (let it = 0, worst = 1; it < 60 && worst > 1e-11 && L.length; it++) {
     worst = 0;
     for (const q of L) {
@@ -1122,15 +1178,26 @@ function labShakeLinks(s, dt) {
       if (q.ea) q.ea.imp(q.gA, lam / dt); if (q.eb) q.eb.imp(q.gB, lam / dt);
       worst = Math.max(worst, Math.abs(lam * q.W));
     }
+    worst0 = worst;
+  }
+  /* くり返しで収束しきらないとき（質量の差が大きいとき）は、連立方程式として解く */
+  if (worst0 > 1e-10 && L.length > 1 && !(s.joints && s.joints.length)) for (let it = 0; it < 4; it++) {
+    const Q = []; for (const q of L) {
+      if (q.E) { const P = labStringPath(s, q.l); if (!P) break; const E = q.E.map(([e, g, o]) => { const z = P.G.find(v => v.o === o); return z && [e, g, z.g || [z.gx, z.gy], o]; }).filter(Boolean); Q.push({ E, C: P.len - q.l.L0, J: q.J, str: true }); continue; }
+      const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, h = r.map(v => v / d), E = [];
+      if (q.ea) E.push([q.ea, q.gA, h.map(v => -v), q.A]); if (q.eb) E.push([q.eb, q.gB, h, q.B]); Q.push({ E, C: d - q.l.L0, J: q.J, str: q.l.type === 'string' });
+    }
+    const x = Q.length === L.length ? labLinkDirect(Q) : null; if (!x) break;
+    let w = 0; Q.forEach((q, i) => { L[i].J += x[i]; for (const [e, g] of q.E) { e.move(g, x[i]); e.imp(g, x[i] / dt); } w = Math.max(w, Math.abs(q.C)); }); if (w < 1e-11) break;
   }
   /* 今の向きで、のび縮みする速さを 0 にそろえる。張っている糸は、力積の合計が引く向きである限り棒と同じに扱う（1 コマごとに張ったりゆるんだりしないように） */
   const V = [];
   for (const q of L) {
     q.J /= dt; if (q.l.type === 'string' && !(q.J > 0)) continue;
     let E = null;
-    if (q.E) { const P = labStringPath(s, q.l); if (P) E = P.G.map(h => [q.E.find(z => z[2] === h.o), h.g || [h.gx, h.gy]]).filter(z => z[0]).map(z => [z[0][0], z[1]]); }
-    else { const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, g = r.map(v => v / d); E = []; if (q.ea) E.push([q.ea, g.map(v => -v)]); if (q.eb) E.push([q.eb, g]); }
-    if (!E || !E.length) continue; let W = 0; for (const [e, g] of E) W += e.k(g); if (W > 1e-12) V.push([q, E, W]);
+    if (q.E) { const P = labStringPath(s, q.l); if (P) E = P.G.map(h => [q.E.find(z => z[2] === h.o), h.g || [h.gx, h.gy]]).filter(z => z[0]).map(z => [z[0][0], z[1], z[0][2]]); }
+    else { const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, g = r.map(v => v / d); E = []; if (q.ea) E.push([q.ea, g.map(v => -v), q.A]); if (q.eb) E.push([q.eb, g, q.B]); }
+    if (!E || !E.length) continue; let W = 0; for (const [e, g] of E) W += e.k(g); if (W > 1e-12) V.push([q, E, W, E.map(z => z[2])]);
   }
   for (let it = 0, worst = 1; it < 60 && worst > 1e-10 && V.length; it++) {
     worst = 0;
@@ -1139,6 +1206,11 @@ function labShakeLinks(s, dt) {
       let j = ld / W; if (q.l.type === 'string') j = Math.max(j, -q.J); if (!j) continue;
       q.J += j; for (const [e, g] of E) e.imp(g, j); worst = Math.max(worst, Math.abs(j * W));
     }
+    worst1 = worst;
+  }
+  if (worst1 > 1e-9 && V.length > 1 && !(s.joints && s.joints.length)) for (let it = 0; it < 2; it++) {
+    const Q = V.map(([q, E, , O]) => { let ld = 0; for (const [e, g] of E) { const v = e.vel(); for (let k = 0; k < g.length; k++) ld += g[k] * v[k]; } return { E: E.map(([e, g], i) => [e, g, g, O[i]]), C: ld, J: q.J, str: q.l.type === 'string' }; });
+    const x = labLinkDirect(Q); if (!x) break; V.forEach(([q, E], i) => { q.J += x[i]; for (const [e, g] of E) e.imp(g, x[i]); });
   }
   for (const q of L) { q.l._j += q.J; if (q.l.type === 'string' && q.J > 0) q.l._tautNow = true; }
 }
@@ -1593,6 +1665,7 @@ function labStep(s, p, dt) {
         let cp = null, near = false;
         if (prev) { cp = labPolyClosest(sf.poly, b.x, b.y, prev.s, 1.2); near = !!cp && cp.d2 < sq(b.r + 0.1); if (!near) cp = null; }
         if (!cp) cp = labPolyClosest(sf.poly, b.x, b.y);
+        if (cp && cp.d2 < sq(b.r + 0.02)) cp = labPolySmooth(sf.poly, cp, b.x, b.y);
         if (cp && cp.d2 < b.r * b.r) labContact(s, b, sf, cp.cx, cp.cy, cp.s, recent, next);
         if (!next[sf.id] && near) next[sf.id] = { nx: prev.nx, ny: prev.ny, s: cp.s, age: prev.age + 1 };
       }

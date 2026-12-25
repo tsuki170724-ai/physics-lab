@@ -792,7 +792,7 @@ defineSim({
     const a = eps < 0 ? -GM / (2 * eps) : NaN;
     const T = Number.isFinite(a) ? TAU * Math.sqrt(a * a * a / GM) : NaN;
     const sect = Number.isFinite(T) ? T / 12 : 0.1;
-    return { x: p.r0, y: 0, vx: 0, vy: p.v0, GM, a, Tth: T, path: [[p.r0, 0]], sect, nextSect: sect, sectors: [], secPts: [[p.r0, 0]], ang: 0, prevAng: 0, Tm: NaN, crashed: false, F0: GM / (p.r0 * p.r0) };
+    return { x: p.r0, y: 0, vx: 0, vy: p.v0, GM, a, Tth: T, path: [[p.r0, 0]], sect, nextSect: sect, sectors: [], secPts: [[p.r0, 0]], ang: 0, prevAng: 0, Tm: NaN, lapN: 0, lapT: 0, crashed: false, F0: GM / (p.r0 * p.r0) };
   },
   update(s, p, dt) {
     if (s.crashed) return 'pause';
@@ -810,7 +810,9 @@ defineSim({
     const a = Math.atan2(s.y, s.x);
     let d = a - s.prevAng; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU;
     const before = s.ang; s.ang += d; s.prevAng = a;
-    if (Math.floor(before / TAU) !== Math.floor(s.ang / TAU) && s.ang > 0) s.Tm = s.t + dt;
+    /* 1 周の時間：回った角が 2π の整数倍をこえた時刻の差（2 周目からも「直前の 1 周」の時間になるようにする） */
+    const lapN = Math.floor(s.ang / TAU);
+    if (lapN > s.lapN) { const tc = s.t + dt * (lapN * TAU - before) / (s.ang - before); s.Tm = tc - s.lapT; s.lapN = lapN; s.lapT = tc; }
     if (s.path.length < 20000) { const lp = s.path[s.path.length - 1]; if (Math.hypot(lp[0] - s.x, lp[1] - s.y) > 0.01) s.path.push([s.x, s.y]); }
     const lq = s.secPts[s.secPts.length - 1];
     if (Math.hypot(lq[0] - s.x, lq[1] - s.y) > 0.004) s.secPts.push([s.x, s.y]);

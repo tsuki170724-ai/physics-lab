@@ -365,6 +365,7 @@ function surfClosest(sf, x, y, z, prev) {
   if (prev) { cp = labPolyClosest(sf.poly, x, y, prev.s, 1.2); near = !!cp; }
   if (!cp) cp = labPolyClosest(sf.poly, x, y);
   if (!cp) return null;
+  if (cp.d2 < 1) cp = labPolySmooth(sf.poly, cp, x, y);
   const qz = sf.rev ? sf.z : clamp(z, sf.z - sf.hd, sf.z + sf.hd);
   let nx = -cp.ty, ny = cp.tx;
   if ((x - cp.cx) * nx + (y - cp.cy) * ny < 0) { nx = -nx; ny = -ny; }

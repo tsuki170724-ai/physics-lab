@@ -186,7 +186,7 @@ const LAB_SHAPES = {
   valley: { pts: [[-2.3, 2.5], [-1.7, 1.05], [-0.9, 0.22], [0, 0], [0.9, 0.22], [1.7, 1.05], [2.3, 2.5]], xr: [2.4, LAB_W - 2.4], yr: [0.05, LAB_H - 2.6] },
   hill: { pts: [[-3.1, 0], [-2.5, 0], [-1.9, 0.12], [-1.3, 0.45], [-0.7, 0.85], [0, 1.0], [0.7, 0.85], [1.3, 0.45], [1.9, 0.12], [2.5, 0], [3.1, 0]], xr: [3.1, LAB_W - 3.1], yr: [0, LAB_H - 1.2] },
   ring: { pts: Array.from({ length: 37 }, (_, i) => [+(1.5 * Math.sin(i * 10 * DEG)).toFixed(4), +(1.5 * Math.cos(i * 10 * DEG)).toFixed(4)]), xr: [1.6, LAB_W - 1.6], yr: [1.6, LAB_H - 1.6] },
-  loop: { pts: [[-4.45, 5.25], [-4.2, 4.0], [-3.0, 2.7], [-1.9, 1.0], [-0.9, 0.12], [-0.25, 0], [0.55, 0.15], [1.1, 1.1], [0.55, 2.05], [-0.55, 2.05], [-1.1, 1.1], [-0.55, 0.15], [0.25, 0], [1.0, 0.1], [2.2, 0.35], [3.3, 1.0], [4.0, 2.3], [4.3, 3.8], [4.4, 5.2]], xr: [4.5, LAB_W - 4.5], yr: [0.05, LAB_H - 5.35] },
+  loop: { pts: [[-4.45, 5.25], [-4.2, 4.0], [-3.7, 2.55], [-2.95, 1.35], [-2.0, 0.5], [-1.0, 0.1], [-0.25, 0], [0.55, 0.15], [1.1, 1.1], [0.55, 2.05], [-0.55, 2.05], [-1.1, 1.1], [-0.55, 0.15], [0.25, 0], [1.0, 0.1], [2.2, 0.35], [3.3, 1.0], [4.0, 2.3], [4.3, 3.8], [4.4, 5.2]], xr: [4.5, LAB_W - 4.5], yr: [0.05, LAB_H - 5.35] },
 };
 const labShapeAt = (k, x, y) => { const S = LAB_SHAPES[k], cx = clamp(x, S.xr[0], S.xr[1]), cy = clamp(y, S.yr[0], S.yr[1]); return S.pts.map(([u, v]) => [+(cx + u).toFixed(3), +(cy + v).toFixed(3)]); };
 function labCurve(s, o) {
@@ -403,6 +403,42 @@ function labPolyClosest(poly, x, y, s0, win) {
   if (bi < 0) return null;
   const a = P[bi], b = P[bi + 1], dx = b[0] - a[0], dy = b[1] - a[1], L = Math.sqrt(dx * dx + dy * dy) || 1e-6;
   return { d2: bd, cx: a[0] + dx * bt, cy: a[1] + dy * bt, s: cum[bi] + L * bt, i: bi, tx: dx / L, ty: dy / L };
+}
+/* 折れ線の辺を、両はしの接線の向きを使った滑らかな曲線（3 次曲線）とみなして、いちばん近い点を求め直す。
+   折れ線のままだと、曲面をすべる球が受ける垂直抗力が、折れ目ごとに強くなったり 0 になったりしてちらつくため。
+   とがった角（となりの辺との向きの差が約 20°より大きい所）は、角のまま扱う */
+function labPolySmooth(poly, cp, x, y) {
+  if (!cp) return cp;
+  const P = poly.pts, n = P.length - 1; if (n < 3) return cp;
+  const closed = Math.abs(P[0][0] - P[n][0]) + Math.abs(P[0][1] - P[n][1]) < 1e-9;
+  const wrap = k => (k >= 0 && k < n ? k : closed ? (k + n) % n : -1);
+  /* 辺 i の、となりの辺 k との境目での接線の傾き（辺の向きから測る） */
+  const slope = (dx, dy, k) => {
+    if (k < 0) return 0;
+    const ex = P[k + 1][0] - P[k][0], ey = P[k + 1][1] - P[k][1], l2 = Math.sqrt(ex * ex + ey * ey); if (l2 < 1e-9) return 0;
+    const c = (dx * ex + dy * ey) / l2, s = (dx * ey - dy * ex) / l2; return c > 0.94 ? s / (1 + c) : 0;
+  };
+  let i = cp.i, best = null;
+  for (let hop = 0; hop < 3; hop++) {
+    const a = P[i], b = P[i + 1]; let dx = b[0] - a[0], dy = b[1] - a[1]; const L = Math.sqrt(dx * dx + dy * dy); if (L < 1e-9) break;
+    dx /= L; dy /= L;
+    const ip = wrap(i - 1), iq = wrap(i + 1), ma = slope(dx, dy, ip), mb = slope(dx, dy, iq);
+    const X = ((x - a[0]) * dx + (y - a[1]) * dy) / L, Y = (-(x - a[0]) * dy + (y - a[1]) * dx) / L;
+    let t = clamp(X, 0, 1), h = 0, hp = 0;
+    for (let k = 0; k < 4; k++) {
+      h = ma * t * (1 - t) * (1 - t) - mb * t * t * (1 - t); hp = ma * (1 - t) * (1 - 3 * t) - mb * t * (2 - 3 * t);
+      const h2 = ma * (6 * t - 4) - mb * (2 - 6 * t), f = X - t + (Y - h) * hp, d = -1 - hp * hp + (Y - h) * h2;
+      if (d > -0.05) break;
+      const dt = -f / d; t += clamp(dt, -1, 1); if (Math.abs(dt) < 1e-7) break;
+      if (t < -0.5 || t > 1.5) break;
+    }
+    const go = t < 0 && ip >= 0 && ma !== 0 ? ip : t > 1 && iq >= 0 && mb !== 0 ? iq : -1;
+    t = clamp(t, 0, 1); h = ma * t * (1 - t) * (1 - t) - mb * t * t * (1 - t); hp = ma * (1 - t) * (1 - 3 * t) - mb * t * (2 - 3 * t);
+    const cx = a[0] + (dx * t - dy * h) * L, cy = a[1] + (dy * t + dx * h) * L, d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy), w = Math.sqrt(1 + hp * hp);
+    if (!best || d2 < best.d2) best = { d2, cx, cy, s: poly.cum[i] + L * t, i, tx: (dx - dy * hp) / w, ty: (dy + dx * hp) / w };
+    if (go < 0) break; i = go;
+  }
+  return best || cp;
 }
 /* 折れ線を囲む四角（遠いものを先に除くため） */
 function labPolyBox(poly) { if (poly._bb) return poly._bb; let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity; for (const q of poly.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; } return (poly._bb = [x0, x1, y0, y1]); }

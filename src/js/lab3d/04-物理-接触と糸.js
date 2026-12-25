@@ -333,6 +333,24 @@ function cylPair(a, b, push) {
     const RB = (B.shape === 'box' ? Math.hypot(labHX(B), labHY(B), labHZ(B)) : B.shape === 'cyl' ? Math.hypot(B.r, labCylH(B)) : B.r) + 0.01; pts.forEach((P, i) => { if ((P[0] - B.x) ** 2 + (P[1] - B.y) ** 2 + (P[2] - B.z) ** 2 > RB * RB) return; const h = solidIn(B, P); if (h) push(A, B, [-h.n[0], -h.n[1], -h.n[2]], h.pen, [P[0], P[1], P[2]], tag + i); });
   }
 }
+/* 棒と張った糸の連立方程式を、まとめて 1 回で解く（消去法）。動滑車がとても軽いときなど、質量の差が大きいと
+   1 本ずつ順に直すくり返しでは収束しきらず、張力がずれるため、くり返しの続きとして使う。
+   Q：[{ E: [[窓口 e, はたらかせる向き g, いまの勾配 h, 物体 o], …], C: のび, J: これまでの力積, str: 糸か }]。解けないときは null */
+function labLinkDirect(Q) {
+  const n = Q.length; if (n < 2 || n > 12) return null;
+  const add = (a, b) => a.map((v, i) => v + b[i]), A = Q.map(p => Q.map(q => {
+    let w = 0; for (const [e, , h, o] of p.E) for (const [e2, g, , o2] of q.E) if (o === o2) w += (e.k(add(h, g)) - e.k(h) - e2.k(g)) / 2; return w; }));
+  const x = Q.map(q => q.C);
+  for (let i = 0; i < n; i++) {
+    let m = i; for (let k = i + 1; k < n; k++) if (Math.abs(A[k][i]) > Math.abs(A[m][i])) m = k;
+    if (Math.abs(A[m][i]) < 1e-12) return null;
+    if (m !== i) { [A[m], A[i]] = [A[i], A[m]]; [x[m], x[i]] = [x[i], x[m]]; }
+    for (let k = i + 1; k < n; k++) { const f = A[k][i] / A[i][i]; if (!f) continue; for (let c = i; c < n; c++) A[k][c] -= f * A[i][c]; x[k] -= f * x[i]; }
+  }
+  for (let i = n - 1; i >= 0; i--) { for (let k = i + 1; k < n; k++) x[i] -= A[i][k] * x[k]; x[i] /= A[i][i]; }
+  for (let i = 0; i < n; i++) if (!Number.isFinite(x[i]) || (Q[i].str && Q[i].J + x[i] < 0)) return null;
+  return x;
+}
 /* 棒・張っている糸：長さを合わせる力積を「コマの初めの向き」にはたらかせ、位置と速度をいっしょに直す（RATTLE 法）。
    位置だけを直すと、物体どうしを結んだ棒が回るたびに運動エネルギーが少しずつ消えてしまう。このあと、今の向きで速度をそろえる */
 function labShakeLinks(s, dt) {
@@ -354,6 +372,7 @@ function labShakeLinks(s, dt) {
     if (!P) continue; const E = []; for (const q of P.G) { const e = labEff(s, q.o); if (e) E.push([e, q.g || [q.gx, q.gy], q.o]); }
     if (E.length) L.push({ l, E, J: 0 });
   }
+  let worst0 = 0, worst1 = 0;
   for (let it = 0, worst = 1; it < 60 && worst > 1e-11 && L.length; it++) {
     worst = 0;
     for (const q of L) {
@@ -370,15 +389,26 @@ function labShakeLinks(s, dt) {
       if (q.ea) q.ea.imp(q.gA, lam / dt); if (q.eb) q.eb.imp(q.gB, lam / dt);
       worst = Math.max(worst, Math.abs(lam * q.W));
     }
+    worst0 = worst;
+  }
+  /* くり返しで収束しきらないとき（質量の差が大きいとき）は、連立方程式として解く */
+  if (worst0 > 1e-10 && L.length > 1 && !(s.joints && s.joints.length)) for (let it = 0; it < 4; it++) {
+    const Q = []; for (const q of L) {
+      if (q.E) { const P = labStringPath(s, q.l); if (!P) break; const E = q.E.map(([e, g, o]) => { const z = P.G.find(v => v.o === o); return z && [e, g, z.g || [z.gx, z.gy], o]; }).filter(Boolean); Q.push({ E, C: P.len - q.l.L0, J: q.J, str: true }); continue; }
+      const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, h = r.map(v => v / d), E = [];
+      if (q.ea) E.push([q.ea, q.gA, h.map(v => -v), q.A]); if (q.eb) E.push([q.eb, q.gB, h, q.B]); Q.push({ E, C: d - q.l.L0, J: q.J, str: q.l.type === 'string' });
+    }
+    const x = Q.length === L.length ? labLinkDirect(Q) : null; if (!x) break;
+    let w = 0; Q.forEach((q, i) => { L[i].J += x[i]; for (const [e, g] of q.E) { e.move(g, x[i]); e.imp(g, x[i] / dt); } w = Math.max(w, Math.abs(q.C)); }); if (w < 1e-11) break;
   }
   /* 今の向きで、のび縮みする速さを 0 にそろえる。張っている糸は、力積の合計が引く向きである限り棒と同じに扱う（1 コマごとに張ったりゆるんだりしないように） */
   const V = [];
   for (const q of L) {
     q.J /= dt; if (q.l.type === 'string' && !(q.J > 0)) continue;
     let E = null;
-    if (q.E) { const P = labStringPath(s, q.l); if (P) E = P.G.map(h => [q.E.find(z => z[2] === h.o), h.g || [h.gx, h.gy]]).filter(z => z[0]).map(z => [z[0][0], z[1]]); }
-    else { const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, g = r.map(v => v / d); E = []; if (q.ea) E.push([q.ea, g.map(v => -v)]); if (q.eb) E.push([q.eb, g]); }
-    if (!E || !E.length) continue; let W = 0; for (const [e, g] of E) W += e.k(g); if (W > 1e-12) V.push([q, E, W]);
+    if (q.E) { const P = labStringPath(s, q.l); if (P) E = P.G.map(h => [q.E.find(z => z[2] === h.o), h.g || [h.gx, h.gy]]).filter(z => z[0]).map(z => [z[0][0], z[1], z[0][2]]); }
+    else { const d3 = q.gB.length > 2, r = [q.B.x - q.A.x, q.B.y - q.A.y].concat(d3 ? [q.B.z - q.A.z] : []), d = Math.hypot(...r) || 1e-9, g = r.map(v => v / d); E = []; if (q.ea) E.push([q.ea, g.map(v => -v), q.A]); if (q.eb) E.push([q.eb, g, q.B]); }
+    if (!E || !E.length) continue; let W = 0; for (const [e, g] of E) W += e.k(g); if (W > 1e-12) V.push([q, E, W, E.map(z => z[2])]);
   }
   for (let it = 0, worst = 1; it < 60 && worst > 1e-10 && V.length; it++) {
     worst = 0;
@@ -387,6 +417,11 @@ function labShakeLinks(s, dt) {
       let j = ld / W; if (q.l.type === 'string') j = Math.max(j, -q.J); if (!j) continue;
       q.J += j; for (const [e, g] of E) e.imp(g, j); worst = Math.max(worst, Math.abs(j * W));
     }
+    worst1 = worst;
+  }
+  if (worst1 > 1e-9 && V.length > 1 && !(s.joints && s.joints.length)) for (let it = 0; it < 2; it++) {
+    const Q = V.map(([q, E, , O]) => { let ld = 0; for (const [e, g] of E) { const v = e.vel(); for (let k = 0; k < g.length; k++) ld += g[k] * v[k]; } return { E: E.map(([e, g], i) => [e, g, g, O[i]]), C: ld, J: q.J, str: q.l.type === 'string' }; });
+    const x = labLinkDirect(Q); if (!x) break; V.forEach(([q, E], i) => { q.J += x[i]; for (const [e, g] of E) e.imp(g, x[i]); });
   }
   for (const q of L) { q.l._j += q.J; if (q.l.type === 'string' && q.J > 0) q.l._tautNow = true; }
 }
@@ -2162,13 +2197,13 @@ const LAB_PRESETS = {
     name: 'ジェットコースター（ループ）',
     note: '高い所から放した球が、ループを回りきれるか試します。「選ぶ・動かす」で球をドラッグして、放す高さを変えてみましょう。摩擦がなければ、運動エネルギーと位置エネルギーの和は一定です。',
     env: { g: 9.8, k: 0, Ex: 0, Ey: 0, Bz: 0, floor: true, walls: false },
-    world: { curves: [{ shape: 'loop', at: [5.2, 0.3], mu: 0 }], bodies: [{ x: 1.2, y: 4.45, m: 1, r: 0.15, mu: 0, e: 0, tr: true }] },
+    world: { curves: [{ shape: 'loop', at: [5.2, 0.3], mu: 0 }], bodies: [{ x: 1.12, y: 4.436, m: 1, r: 0.15, mu: 0, e: 0, tr: true }] },
   },
   valley: {
     name: 'U字の谷（エネルギーの移り変わり）',
     note: '摩擦のない谷を、球が行ったり来たりします。右上の棒グラフで、運動エネルギーと位置エネルギーの和が変わらないことを確かめましょう。谷を選んで摩擦係数を上げると、熱が増えていきます。',
     env: { g: 9.8, k: 0, Ex: 0, Ey: 0, Bz: 0, floor: true, walls: false },
-    world: { curves: [{ shape: 'valley', at: [4.6, 0.4], mu: 0 }], bodies: [{ x: 2.5, y: 3.05, m: 1, r: 0.2, mu: 0, e: 0, tr: false }] },
+    world: { curves: [{ shape: 'valley', at: [4.6, 0.4], mu: 0 }], bodies: [{ x: 2.5, y: 2.941, m: 1, r: 0.2, mu: 0, e: 0, tr: false }] },
   },
   strobe: {
     name: '水平投射と自由落下（ストロボ写真）',

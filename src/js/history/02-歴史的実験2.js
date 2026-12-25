@@ -7,7 +7,7 @@ const ROOM_INK = '#c9d4d8', ROOM_INK2 = '#8d9aa0';
 const BEAM = () => (Theme.dark ? '#ffd86b' : '#c98a00');   // 方眼紙の上に描く光の色
 
 /* ---------- H-03 トリチェリの真空 ---------- */
-function atmP(z) { return 101.325 * Math.exp(-z / 8430); }
+function atmP(z) { return 101.325 * Math.pow(1 - 2.25577e-5 * z, 5.25588); }
 function h3Calc(p) {
   const hg = p.liq === 'hg', Lt = hg ? 1.0 : 12, rho = hg ? 13595 : 1000;
   const h = atmP(p.alt) * 1000 / (rho * 9.80665);
@@ -542,7 +542,7 @@ defineHistory({
   columns: [
     { key: 'I', label: '電流', sym: 'I', unit: 'A', get: (s, p) => p.I, digits: 1 },
     { key: 'ang', label: '方位磁針の振れ', sym: 'φ', unit: '°', get: (s, p) => Math.abs(e5Angle(s, p)), digits: 1 },
-    { key: 'tan', label: 'tan φ', calc: r => Math.tan(r.ang * DEG), sig: 3 },
+    { key: 'tan', label: 'tan φ', calc: r => { const q = Math.tan(r.ang * DEG); return Math.abs(q) < 1e-4 ? 0 : q; }, sig: 3 },
   ],
   graph: { mode: 'table', table: { x: 'I', y: 'tan', fit: 'prop' } },
   steps: {

@@ -2,7 +2,9 @@ async (id) => {
   const r = App.runner; if (!r || !r.def) return { id, skip: true };
   const out = [];
   const readTxt = () => { try { const rs = r.def.readouts ? r.def.readouts(r.s, r.p, r) : []; return rs.map(q => [q.label, q.text !== undefined ? q.text : q.v]); } catch (e) { return [['EXC', String(e)]]; } };
-  const bad = (rs) => rs.filter(([l, v]) => typeof v === 'number' && (!Number.isFinite(v) && !Number.isNaN(v) || Math.abs(v) > 1e12) || (typeof v === 'string' && /NaN|undefined|Infinity/.test(v)));
+  /* 数の大きさでは決めない（振動数 10²¹ Hz や、レンズの像が無限遠にできるときの ∞ は正しい値）。画面に NaN や Infinity が出たら問題とする */
+  const bad = (rs) => rs.filter(([l, v]) => typeof v === 'number' && Math.abs(v) > 1e30 && Number.isFinite(v) || (typeof v === 'string' && /NaN|undefined|Infinity/.test(v)))
+    .concat([...document.querySelectorAll('dl.read')].filter(e => /NaN|Infinity|undefined/.test(e.innerText)).map(e => ['画面', e.innerText.slice(0, 120)]));
   const run = (tag, n) => {
     let ex = null;
     try { r.reset(); for (let k = 0; k < n; k++) { if (r.step(r.stepDt()) === 'pause') break; } r.draw(); r.updateReadouts(); }

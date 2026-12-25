@@ -131,7 +131,7 @@ function m6State(yb, p) {
   const a = Math.cbrt(p.V);
   let surf = 0;
   for (let i = 0; i < 12; i++) surf = a * a * clamp(surf - yb, 0, a) / M6_AREA;
-  const sub = clamp(surf - yb, 0, a), Vs = sub * a * a;
+  const s0 = clamp(surf - yb, 0, a), sub = s0 < 1e-5 ? 0 : s0, Vs = sub * a * a;   // 水面にちょうど触れたときの計算の端数は 0 にする
   return { a, surf, sub, Vs, Fb: p.liq * Vs / 1000 * 9.8, mg: p.rho * p.V / 1000 * 9.8 };
 }
 defineSim({
