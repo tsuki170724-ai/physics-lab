@@ -215,7 +215,7 @@ function lwBuild(s, p) {
   };
   for (const O of s.objs) if (O.type === 'wall') for (const [a, b] of lwWallSegs(O)) mark(a, b, wall, 1, true);
   s.drive = [];
-  for (const O of s.objs) if (O.type === 'line') { const pts = lwOutline(O); s.drive.push({ O, cells: [...mark(pts[0], pts[1], null, 0, false)] }); }
+  for (const O of s.objs) if (O.type === 'line') { const pts = lwOutline(O); const cells = [...mark(pts[0], pts[1], null, 0, false)]; s.drive.push({ O, cells, k: Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]) / (Math.max(1, cells.length) * LW_DX) }); }
   /* ます目の種類：0 ふつう（4 次の精度で計算）、1 壁や浅い所の境目のとなり、2 壁、3 ふちの吸収層 */
   const nx = LW_NX, ny = LW_NY, kd = s.kind; kd.fill(0);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -287,7 +287,15 @@ function lwStep(s, p, dt) {
   }
   for (const D0 of s.drive) {
     const O = D0.O, pv = lwPulse(O, tn); if (pv === null) continue;
-    const val = O.mode === 'pulse' ? pv * 0.7 : O.A * 0.7 * Math.sin(TAU * O.f * tn) * Math.min(1, tn / 0.5);
+    const wv = q => O.A * 0.7 * Math.sin(TAU * O.f * q) * Math.min(1, q / 0.5);
+    /* 続けて出す平面波は、高さを決めてしまわずに「足し入れる」。決めてしまうと棒が壁のように波をはね返し、
+       前にある壁との間で波が何度も往復して、定常波の大きさが壁までの距離で変わってしまう。
+       （ふちで反射する水槽では、足し続けると揺れが際限なく育つことがあるので、高さを決める） */
+    if (O.mode !== 'pulse' && !p.edge) { const f1 = wv(tn), f0 = wv(Math.max(0, t));
+      /* 吸収層の中では、弱まり方（σ）に合わせて足す量をふやす。こうすると、ふちの近くでもまっすぐな波のまま進む */
+      for (const id of D0.cells) if (kd[id] !== 2) { const q = kd[id] === 3 ? sx[id % nx] + sy[(id / nx) | 0] : 0; u0[id] += Math.sqrt(c2[id]) * 2 * D0.k * (f1 - f0 + q * (f1 + f0) / 2) / (1 + q / 2); }
+      continue; }
+    const val = O.mode === 'pulse' ? pv * 0.7 : wv(tn);
     for (const id of D0.cells) if (!wall[id]) u0[id] = val;
   }
   s.u = u0; s.u0 = u;

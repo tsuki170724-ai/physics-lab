@@ -482,6 +482,18 @@ function labDrawRail(g, s, p, st, rl, col) {
     labTag(g, `${fmt(Math.abs(rl.I), 2)} A`, m[0] + 10, m[1] - 22, { size: 11, color: C('q-force'), bg: rgba(C('sheet'), 0.8) });
   }
 }
+/* エネルギーのグラフの置き場所：ふつうは右上。コースなどに重なるときは、中央か左上のあいている所へ移す
+   （動いている物体では決めない。再生中に場所が変わらないようにするため） */
+function labEnergyX(s, st, w, y1) {
+  const P = [], line = (a, b) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.1)); for (let i = 0; i <= n; i++) P.push([a[0] + (b[0] - a[0]) * i / n, a[1] + (b[1] - a[1]) * i / n]); };
+  for (const c of s.curves) { const q = labCurvePoly(c).pts; for (let i = 1; i < q.length; i++) line(q[i - 1], q[i]); }
+  for (const q of s.segs) line([q.x1, q.y1], [q.x2, q.y2]);
+  for (const q of [...s.anchors, ...s.pulleys]) P.push([q.x, q.y]);
+  for (const b of s.bodies) P.push([b.x0 ?? b.x, b.y0 ?? b.y]);
+  const hit = x => P.some(q => { const X = st.X(q[0]), Y = st.Y(q[1]); return X > x - 6 && X < x + w + 6 && Y < y1 + 6; });
+  const right = st.w - w - 8, c = [right, (st.w - w) / 2, 8].filter(x => x >= 8);
+  return c.find(x => !hit(x)) ?? right;
+}
 function labDrawEnergy(g, s, p, st) {
   const E = labEnergy(s, p);
   const items = [['運動', E.K, 'q-vel'], ['重力', E.Ug, 'q-pot'], ['弾性', E.Us, 'q-spring'], ['電気', E.Ue, 'q-mag'], ['熱', E.Q, 'q-heat']];
@@ -491,7 +503,7 @@ function labDrawEnergy(g, s, p, st) {
   if ((s.zones || []).some(z => z.E)) items.push(['−電場', -E.Wz, 'q-force']);
   if (s.links.some(l => l.cg)) items.push(['−人', -E.Wp, 'q-mom']);
   items.push(['合計', E.tot, 'ink']);
-  const bw = 16, gap = 8, x0 = st.w - (items.length * (bw + gap)) - 14, base = 150, top = 36;
+  const bw = 16, gap = 8, base = 150, top = 36, x0 = labEnergyX(s, st, items.length * (bw + gap) + 16, base + 26) + 10;
   const mx = Math.max(1e-6, ...items.map(([, v]) => Math.abs(v)));
   D.rect(g, x0 - 10, top - 22, items.length * (bw + gap) + 16, base - top + 48, rgba(C('sheet'), 0.92), C('rule'));
   D.text(g, 'エネルギー（0 の位置は床）', x0 - 4, top - 8, { size: 10.5, color: C('ink-2') });
